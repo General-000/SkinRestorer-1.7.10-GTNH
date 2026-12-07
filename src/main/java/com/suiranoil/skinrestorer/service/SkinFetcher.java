@@ -22,7 +22,8 @@ public class SkinFetcher {
 
         try {
             // 1. Get UUID from Mojang API
-            String profileUrl = "https://api.mojang.com/users/profiles/minecraft/" + username;
+            String profileUrl = "https://api.mojang.com/users/profiles/minecraft/"
+                + HttpHelper.encodePathSegment(username);
             String profileJson = HttpHelper.getJson(profileUrl);
             if (profileJson == null || profileJson.isEmpty()) {
                 return null;
@@ -36,7 +37,8 @@ public class SkinFetcher {
             String exactName = profileObj.has("name") ? profileObj.get("name").getAsString() : username;
 
             // 2. Get session profile textures
-            String sessionUrl = "https://sessionserver.mojang.com/session/minecraft/profile/" + rawId + "?unsigned=false";
+            String sessionUrl = "https://sessionserver.mojang.com/session/minecraft/profile/" + rawId
+                + "?unsigned=false";
             String sessionJson = HttpHelper.getJson(sessionUrl);
             if (sessionJson == null || sessionJson.isEmpty()) {
                 return null;
@@ -94,15 +96,87 @@ public class SkinFetcher {
         return null;
     }
 
-    public static SkinData fetchElyBy(String username) {
+    public static SkinData fetchLittleSkin(String username) {
         if (username == null || username.trim().isEmpty()) {
             return null;
         }
         username = username.trim();
 
         try {
+            String url = "https://littleskin.cn/csl/" + HttpHelper.encodePathSegment(username) + ".json";
+            String jsonStr = HttpHelper.getJson(url);
+            if (jsonStr == null || jsonStr.trim().isEmpty()) {
+                return null;
+            }
+
+            JsonElement rootElem = PARSER.parse(jsonStr);
+            if (!rootElem.isJsonObject()) {
+                return null;
+            }
+
+            JsonObject root = rootElem.getAsJsonObject();
+            if (!root.has("skins") || !root.get("skins").isJsonObject()) {
+                return null;
+            }
+
+            JsonObject skins = root.getAsJsonObject("skins");
+            String skinHash = null;
+            String model = "classic";
+
+            if (skins.has("slim") && !skins.get("slim").isJsonNull()) {
+                String h = skins.get("slim").getAsString().trim();
+                if (!h.isEmpty()) {
+                    skinHash = h;
+                    model = "slim";
+                }
+            }
+            if (skinHash == null && skins.has("default") && !skins.get("default").isJsonNull()) {
+                String h = skins.get("default").getAsString().trim();
+                if (!h.isEmpty()) {
+                    skinHash = h;
+                    model = "classic";
+                }
+            }
+            if (skinHash == null) {
+                return null;
+            }
+
+            SkinData data = new SkinData();
+            data.setProvider("littleskin");
+            String exactName = (root.has("username") && !root.get("username").isJsonNull())
+                ? root.get("username").getAsString()
+                : username;
+            data.setSkinTarget(exactName);
+            data.setSkinUrl("https://littleskin.cn/textures/" + skinHash);
+            data.setModel(model);
+
+            if (root.has("cape") && !root.get("cape").isJsonNull()) {
+                String capeHash = root.get("cape").getAsString().trim();
+                if (!capeHash.isEmpty()) {
+                    data.setCapeUrl("https://littleskin.cn/textures/" + capeHash);
+                }
+            }
+
+            if (data.hasCustomSkin()) {
+                return data;
+            }
+        } catch (Exception e) {
+            System.err.println(
+                "[SkinRestorer] Error fetching LittleSkin skin for " + username + ": " + e.getMessage());
+        }
+        return null;
+    }
+
+    public static SkinData fetchElyBy(String username) {
+        if (username == null || username.trim().isEmpty()) {
+            return null;
+        }
+        username = username.trim();
+        String encoded = HttpHelper.encodePathSegment(username);
+
+        try {
             // 1. Try Ely.by textures JSON endpoint
-            String texturesEndpoint = "http://skinsystem.ely.by/textures/" + username;
+            String texturesEndpoint = "http://skinsystem.ely.by/textures/" + encoded;
             String jsonStr = HttpHelper.getJson(texturesEndpoint);
             if (jsonStr == null || jsonStr.trim().isEmpty()) {
                 jsonStr = HttpHelper.getJson(texturesEndpoint + "?proxy=true");
@@ -142,7 +216,7 @@ public class SkinFetcher {
             }
 
             // 2. Direct PNG check fallback
-            String directPngUrl = "http://skinsystem.ely.by/skins/" + username + ".png";
+            String directPngUrl = "http://skinsystem.ely.by/skins/" + encoded + ".png";
             if (HttpHelper.checkUrlExists(directPngUrl)) {
                 SkinData data = new SkinData();
                 data.setProvider("ely.by");
@@ -150,7 +224,7 @@ public class SkinFetcher {
                 data.setSkinUrl(directPngUrl);
                 data.setModel("classic");
 
-                String capePngUrl = "http://skinsystem.ely.by/cloaks/" + username + ".png";
+                String capePngUrl = "http://skinsystem.ely.by/cloaks/" + encoded + ".png";
                 if (HttpHelper.checkUrlExists(capePngUrl)) {
                     data.setCapeUrl(capePngUrl);
                 }
@@ -193,7 +267,7 @@ public class SkinFetcher {
 
         String[] providers = com.suiranoil.skinrestorer.config.SkinConfig.joinAutoFetchProviders;
         if (providers == null || providers.length == 0) {
-            providers = new String[] { "mojang", "ely.by" };
+            providers = new String[] { "mojang", "littleskin", "ely.by" };
         }
 
         for (String p : providers) {
@@ -201,6 +275,11 @@ public class SkinFetcher {
                 SkinData mojangData = fetchMojang(username);
                 if (mojangData != null && mojangData.hasCustomSkin()) {
                     return mojangData;
+                }
+            } else if ("littleskin".equalsIgnoreCase(p) || "ls".equalsIgnoreCase(p)) {
+                SkinData lsData = fetchLittleSkin(username);
+                if (lsData != null && lsData.hasCustomSkin()) {
+                    return lsData;
                 }
             } else if ("ely.by".equalsIgnoreCase(p) || "elyby".equalsIgnoreCase(p)) {
                 SkinData elyData = fetchElyBy(username);

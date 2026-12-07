@@ -1,13 +1,11 @@
 package com.suiranoil.skinrestorer.service;
 
 import java.io.File;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.server.MinecraftServer;
 import com.suiranoil.skinrestorer.config.SkinConfig;
 import com.suiranoil.skinrestorer.model.SkinData;
 import com.suiranoil.skinrestorer.network.PacketHandler;
@@ -75,9 +73,11 @@ public class SkinService {
                 if (fetched != null && fetched.hasCustomSkin()) {
                     fetched.setUuid(uuid);
                     fetched.setName(name);
+                    fetched.setLastUpdated(System.currentTimeMillis());
                     storage.save(fetched);
                     PacketHandler.sendToAll(new PacketSyncSkin(fetched));
-                    System.out.println("[SkinRestorer] Auto-fetched skin for " + name + " via " + fetched.getProvider());
+                    System.out.println(
+                        "[SkinRestorer] Auto-fetched skin for " + name + " via " + fetched.getProvider());
                 }
             });
         }
@@ -94,16 +94,50 @@ public class SkinService {
         }
     }
 
-    public void setSkinAsync(UUID uuid, String name, String provider, String target, String model, SkinCallback callback) {
+    public void setSkinAutoAsync(UUID uuid, String name, String targetUsername, SkinCallback callback) {
+        executor.submit(() -> {
+            try {
+                SkinData data = SkinFetcher.autoFetch(targetUsername);
+                if (data != null && data.hasCustomSkin()) {
+                    data.setUuid(uuid);
+                    data.setName(name);
+                    data.setLastUpdated(System.currentTimeMillis());
+                    storage.save(data);
+                    PacketHandler.sendToAll(new PacketSyncSkin(data));
+                    if (callback != null) {
+                        callback.onSuccess(data);
+                    }
+                } else {
+                    if (callback != null) {
+                        callback.onFailure("未能在 Mojang / LittleSkin / Ely.by 找到 \"" + targetUsername + "\" 的皮肤。");
+                    }
+                }
+            } catch (Exception e) {
+                if (callback != null) {
+                    callback.onFailure("拉取皮肤出错：" + e.getMessage());
+                }
+            }
+        });
+    }
+
+    public void setSkinAsync(UUID uuid, String name, String provider, String target, String model,
+        SkinCallback callback) {
         executor.submit(() -> {
             try {
                 SkinData data = null;
                 if ("mojang".equalsIgnoreCase(provider)) {
                     data = SkinFetcher.fetchMojang(target);
+                } else if ("littleskin".equalsIgnoreCase(provider) || "ls".equalsIgnoreCase(provider)) {
+                    data = SkinFetcher.fetchLittleSkin(target);
                 } else if ("ely.by".equalsIgnoreCase(provider) || "elyby".equalsIgnoreCase(provider)) {
                     data = SkinFetcher.fetchElyBy(target);
                 } else if ("web".equalsIgnoreCase(provider)) {
                     data = SkinFetcher.fetchWeb(target, model);
+                } else {
+                    if (callback != null) {
+                        callback.onFailure("不支持的皮肤源：" + provider + "（可选：mojang / littleskin / ely.by / web）");
+                    }
+                    return;
                 }
 
                 if (data != null && data.hasCustomSkin()) {
@@ -120,12 +154,12 @@ public class SkinService {
                     }
                 } else {
                     if (callback != null) {
-                        callback.onFailure("Skin not found or could not be loaded from " + provider);
+                        callback.onFailure("未在 " + provider + " 找到对应皮肤或链接无法访问。");
                     }
                 }
             } catch (Exception e) {
                 if (callback != null) {
-                    callback.onFailure("Error: " + e.getMessage());
+                    callback.onFailure("拉取皮肤出错：" + e.getMessage());
                 }
             }
         });
@@ -134,6 +168,9 @@ public class SkinService {
     public void clearSkin(UUID uuid, String name) {
         if (storage != null) {
             storage.remove(uuid);
+            if (name != null && !name.isEmpty()) {
+                storage.removeByName(name);
+            }
         }
         PacketHandler.sendToAll(new PacketSyncSkin(uuid, name, "", "", "classic", true));
     }
@@ -147,19 +184,7 @@ public class SkinService {
         if (current != null && current.hasCustomSkin()) {
             setSkinAsync(uuid, name, current.getProvider(), current.getSkinTarget(), current.getModel(), callback);
         } else {
-            // Try auto-fetch
-            executor.submit(() -> {
-                SkinData fetched = SkinFetcher.autoFetch(name);
-                if (fetched != null && fetched.hasCustomSkin()) {
-                    fetched.setUuid(uuid);
-                    fetched.setName(name);
-                    storage.save(fetched);
-                    PacketHandler.sendToAll(new PacketSyncSkin(fetched));
-                    if (callback != null) callback.onSuccess(fetched);
-                } else {
-                    if (callback != null) callback.onFailure("No skin available to update.");
-                }
-            });
+            setSkinAutoAsync(uuid, name, name, callback);
         }
     }
 

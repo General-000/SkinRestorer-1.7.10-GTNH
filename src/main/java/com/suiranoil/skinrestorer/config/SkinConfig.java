@@ -6,7 +6,7 @@ import net.minecraftforge.common.config.Configuration;
 public class SkinConfig {
 
     public static boolean joinAutoFetch = true;
-    public static String[] joinAutoFetchProviders = new String[] { "mojang", "ely.by" };
+    public static String[] joinAutoFetchProviders = new String[] { "mojang", "littleskin", "ely.by" };
     public static boolean commandEnabled = true;
     public static int commandPermissionLevel = 0;
     public static int commandTargetsPermissionLevel = 2;
@@ -29,22 +29,15 @@ public class SkinConfig {
                 "joinAutoFetch",
                 "join",
                 true,
-                "Automatically fetch skins on player join if they don't have one set"
-            );
+                "Automatically fetch skins on player join if they don't have one set");
 
             joinAutoFetchProviders = config.getStringList(
                 "joinAutoFetchProviders",
                 "join",
-                new String[] { "mojang", "ely.by" },
-                "Ordered list of skin providers to try during auto-fetch (supported: mojang, ely.by)"
-            );
+                new String[] { "mojang", "littleskin", "ely.by" },
+                "Ordered list of skin providers to try during auto-fetch (supported: mojang, littleskin, ely.by)");
 
-            commandEnabled = config.getBoolean(
-                "commandEnabled",
-                "command",
-                true,
-                "Enable /skin commands"
-            );
+            commandEnabled = config.getBoolean("commandEnabled", "command", true, "Enable /skin commands");
 
             commandPermissionLevel = config.getInt(
                 "commandPermissionLevel",
@@ -52,8 +45,7 @@ public class SkinConfig {
                 0,
                 0,
                 4,
-                "Permission level required to change your own skin (0: everyone, 2: OP)"
-            );
+                "Permission level required to change your own skin (0: everyone, 2: OP)");
 
             commandTargetsPermissionLevel = config.getInt(
                 "commandTargetsPermissionLevel",
@@ -61,8 +53,7 @@ public class SkinConfig {
                 2,
                 0,
                 4,
-                "Permission level required to change skins of other players (2: OP)"
-            );
+                "Permission level required to change skins of other players (2: OP)");
 
             requestTimeoutMs = config.getInt(
                 "requestTimeoutMs",
@@ -70,8 +61,7 @@ public class SkinConfig {
                 6000,
                 1000,
                 30000,
-                "HTTP request timeout in milliseconds for skin API lookups"
-            );
+                "HTTP request timeout in milliseconds for skin API lookups");
 
         } catch (Exception e) {
             e.printStackTrace();

@@ -1,10 +1,13 @@
 package com.suiranoil.skinrestorer.storage;
 
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,7 +49,7 @@ public class SkinStorage {
         }
 
         for (File file : files) {
-            try (Reader reader = new FileReader(file)) {
+            try (Reader reader = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
                 SkinData data = gson.fromJson(reader, SkinData.class);
                 if (data != null && data.getUuid() != null) {
                     uuidCache.put(data.getUuid(), data);
@@ -55,7 +58,8 @@ public class SkinStorage {
                     }
                 }
             } catch (Exception e) {
-                System.err.println("[SkinRestorer] Failed to load skin file: " + file.getName() + " - " + e.getMessage());
+                System.err.println(
+                    "[SkinRestorer] Failed to load skin file: " + file.getName() + " - " + e.getMessage());
             }
         }
         System.out.println("[SkinRestorer] Loaded " + uuidCache.size() + " saved player skins.");
@@ -81,10 +85,11 @@ public class SkinStorage {
 
         ioExecutor.submit(() -> {
             File file = new File(storageDir, data.getUuid().toString() + ".json");
-            try (Writer writer = new FileWriter(file)) {
+            try (Writer writer = new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8)) {
                 gson.toJson(data, writer);
             } catch (Exception e) {
-                System.err.println("[SkinRestorer] Failed to save skin file: " + file.getName() + " - " + e.getMessage());
+                System.err.println(
+                    "[SkinRestorer] Failed to save skin file: " + file.getName() + " - " + e.getMessage());
             }
         });
     }
@@ -102,6 +107,14 @@ public class SkinStorage {
                 file.delete();
             }
         });
+    }
+
+    public void removeByName(String name) {
+        if (name == null || name.isEmpty()) return;
+        SkinData removed = nameCache.remove(name.toLowerCase());
+        if (removed != null && removed.getUuid() != null) {
+            remove(removed.getUuid());
+        }
     }
 
     public Map<UUID, SkinData> getAll() {

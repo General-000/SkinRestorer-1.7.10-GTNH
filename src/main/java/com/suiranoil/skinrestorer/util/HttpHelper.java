@@ -6,13 +6,23 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 import com.suiranoil.skinrestorer.config.SkinConfig;
 
 public class HttpHelper {
 
-    private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SkinRestorer/1.7.10";
+    private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SkinRestorer/1.7.10-GTNH";
+
+    public static String encodePathSegment(String value) {
+        if (value == null) return "";
+        try {
+            return URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            return value.trim();
+        }
+    }
 
     public static String getJson(String urlString) throws Exception {
         URL url = new URL(urlString);
@@ -26,15 +36,17 @@ public class HttpHelper {
 
         int responseCode = conn.getResponseCode();
         if (responseCode == HttpURLConnection.HTTP_NO_CONTENT || responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
+            conn.disconnect();
             return null;
         }
 
         if (responseCode < 200 || responseCode >= 300) {
+            conn.disconnect();
             return null;
         }
 
         try (InputStream in = conn.getInputStream();
-             Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+            Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
             StringBuilder sb = new StringBuilder();
             char[] buffer = new char[1024];
             int read;
@@ -58,11 +70,12 @@ public class HttpHelper {
 
         int responseCode = conn.getResponseCode();
         if (responseCode < 200 || responseCode >= 300) {
+            conn.disconnect();
             return null;
         }
 
         try (InputStream in = conn.getInputStream();
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
             int read;
             while ((read = in.read(buffer)) != -1) {
@@ -86,7 +99,23 @@ public class HttpHelper {
 
             int code = conn.getResponseCode();
             conn.disconnect();
-            return code >= 200 && code < 400;
+            if (code >= 200 && code < 400) {
+                return true;
+            }
+            // Some image hosts disallow HEAD (405/403); retry with ranged GET
+            if (code == HttpURLConnection.HTTP_BAD_METHOD || code == HttpURLConnection.HTTP_FORBIDDEN) {
+                HttpURLConnection getConn = (HttpURLConnection) url.openConnection();
+                getConn.setRequestMethod("GET");
+                getConn.setConnectTimeout(SkinConfig.requestTimeoutMs);
+                getConn.setReadTimeout(SkinConfig.requestTimeoutMs);
+                getConn.setRequestProperty("User-Agent", USER_AGENT);
+                getConn.setRequestProperty("Range", "bytes=0-0");
+                getConn.setInstanceFollowRedirects(true);
+                int getCode = getConn.getResponseCode();
+                getConn.disconnect();
+                return getCode >= 200 && getCode < 400;
+            }
+            return false;
         } catch (Exception e) {
             return false;
         }

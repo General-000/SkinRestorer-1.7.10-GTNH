@@ -2,6 +2,7 @@ package com.suiranoil.skinrestorer.client;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.Map;
@@ -10,6 +11,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import cpw.mods.fml.common.Loader;
 import com.suiranoil.skinrestorer.compat.SkinPortCompat;
@@ -27,6 +29,7 @@ public class ClientSkinManager {
     private final Map<UUID, ClientSkinEntry> skinsByUuid = new ConcurrentHashMap<>();
     private final Map<String, ClientSkinEntry> skinsByName = new ConcurrentHashMap<>();
     private final Set<String> requestedSkins = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean dirty = new AtomicBoolean(false);
 
     private final File cacheDir = new File("cachedImages/skinrestorer");
     private final ExecutorService downloadExecutor = Executors.newFixedThreadPool(4, r -> {
@@ -45,51 +48,71 @@ public class ClientSkinManager {
         return INSTANCE;
     }
 
+    public void markDirty() {
+        dirty.set(true);
+    }
+
+    public boolean consumeDirty() {
+        return dirty.getAndSet(false);
+    }
+
+    public void clearAll() {
+        skinsByUuid.clear();
+        skinsByName.clear();
+        requestedSkins.clear();
+        dirty.set(false);
+    }
+
     public void onSyncReceived(PacketSyncSkin packet) {
         if (packet == null) return;
         UUID uuid = packet.getUuid();
         String name = packet.getName();
 
+        ClientSkinEntry entry = getSkinDirect(uuid, name);
+        if (entry == null) {
+            entry = new ClientSkinEntry(uuid, name);
+        }
+        if (uuid != null) skinsByUuid.put(uuid, entry);
+        if (name != null && !name.isEmpty()) skinsByName.put(name.toLowerCase(), entry);
+
+        entry.setServerAuthoritative(true);
+
         if (packet.isClear()) {
-            if (uuid != null) skinsByUuid.remove(uuid);
-            if (name != null && !name.isEmpty()) skinsByName.remove(name.toLowerCase());
+            entry.setCleared(true);
+            entry.setSkinUrl("");
+            entry.setCapeUrl("");
+            entry.setSkinBytes(null);
+            entry.setCapeBytes(null);
+            entry.bumpRevision();
+            markDirty();
             if (Loader.isModLoaded("skinport")) {
                 SkinPortCompat.notifyProfileUpdated(uuid, name);
             }
             return;
         }
 
-        ClientSkinEntry entry = getSkinDirect(uuid, name);
-        if (entry == null) {
-            entry = new ClientSkinEntry(uuid, name);
-            if (uuid != null) skinsByUuid.put(uuid, entry);
-            if (name != null && !name.isEmpty()) skinsByName.put(name.toLowerCase(), entry);
-        }
-
+        entry.setCleared(false);
         entry.setSkinUrl(packet.getSkinUrl());
         entry.setCapeUrl(packet.getCapeUrl());
         entry.setModel(packet.getModel());
+        entry.bumpRevision();
+        markDirty();
 
-        if (uuid != null) skinsByUuid.put(uuid, entry);
-        if (name != null && !name.isEmpty()) skinsByName.put(name.toLowerCase(), entry);
-
-        // Download or apply skin
-        String skinUrl = entry.getSkinUrl();
-        if (skinUrl != null && !skinUrl.trim().isEmpty()) {
-            loadOrDownloadSkin(entry, skinUrl, false);
-        } else {
-            entry.setSkinBytes(null);
-        }
-
-        // Download or apply cape
-        String capeUrl = entry.getCapeUrl();
-        if (capeUrl != null && !capeUrl.trim().isEmpty()) {
-            loadOrDownloadSkin(entry, capeUrl, true);
-        } else {
-            entry.setCapeBytes(null);
-        }
-
+        // Only pre-download raw bytes for SkinPort; native SkinManager / SimpleSkinBackport downloads and caches directly.
         if (Loader.isModLoaded("skinport")) {
+            String skinUrl = entry.getSkinUrl();
+            if (skinUrl != null && !skinUrl.trim().isEmpty()) {
+                loadOrDownloadSkin(entry, skinUrl, false);
+            } else {
+                entry.setSkinBytes(null);
+            }
+
+            String capeUrl = entry.getCapeUrl();
+            if (capeUrl != null && !capeUrl.trim().isEmpty()) {
+                loadOrDownloadSkin(entry, capeUrl, true);
+            } else {
+                entry.setCapeBytes(null);
+            }
             SkinPortCompat.notifyProfileUpdated(entry.getUuid(), entry.getName());
         }
     }
@@ -130,7 +153,12 @@ public class ClientSkinManager {
                     }
                 }
             } catch (Exception e) {
-                System.err.println("[SkinRestorer] Failed to download " + (isCape ? "cape" : "skin") + " from " + url + ": " + e.getMessage());
+                System.err.println(
+                    "[SkinRestorer] Failed to download " + (isCape ? "cape" : "skin")
+                        + " from "
+                        + url
+                        + ": "
+                        + e.getMessage());
             }
         });
     }
@@ -159,30 +187,40 @@ public class ClientSkinManager {
             String key = (uuid != null ? uuid.toString() : "") + ":" + (name != null ? name.toLowerCase() : "");
             if (requestedSkins.add(key)) {
                 // 1. Request from server (if server has SkinRestorer mod installed)
-                PacketHandler.sendToServer(new PacketRequestSkin(uuid, name));
+                try {
+                    PacketHandler.sendToServer(new PacketRequestSkin(uuid, name));
+                } catch (Throwable ignored) {}
 
-                // 2. Client-side proactive resolution (in case server does not have the mod or is offline-mode)
+                // 2. Client-side proactive resolution (fallback when server lacks mod or is offline-mode)
                 if (name != null && !name.trim().isEmpty()) {
                     final String fetchName = name.trim();
                     downloadExecutor.submit(() -> {
                         try {
-                            if (newEntry.isSkinReady()) return;
+                            if (newEntry.isServerAuthoritative() || newEntry.hasSkinUrl() || newEntry.isCleared()) {
+                                return;
+                            }
                             SkinData fetched = SkinFetcher.autoFetch(fetchName);
                             if (fetched != null && fetched.hasCustomSkin()) {
-                                if (!newEntry.isSkinReady()) {
-                                    newEntry.setSkinUrl(fetched.getSkinUrl());
-                                    newEntry.setCapeUrl(fetched.getCapeUrl());
-                                    newEntry.setModel(fetched.getModel());
-                                    if (newEntry.getSkinUrl() != null && !newEntry.getSkinUrl().isEmpty()) {
+                                if (newEntry.isServerAuthoritative() || newEntry.hasSkinUrl() || newEntry.isCleared()) {
+                                    return;
+                                }
+                                newEntry.setSkinUrl(fetched.getSkinUrl());
+                                newEntry.setCapeUrl(fetched.getCapeUrl());
+                                newEntry.setModel(fetched.getModel());
+                                newEntry.bumpRevision();
+                                markDirty();
+                                if (Loader.isModLoaded("skinport")) {
+                                    if (newEntry.hasSkinUrl()) {
                                         loadOrDownloadSkin(newEntry, newEntry.getSkinUrl(), false);
                                     }
-                                    if (newEntry.getCapeUrl() != null && !newEntry.getCapeUrl().isEmpty()) {
+                                    if (newEntry.hasCapeUrl()) {
                                         loadOrDownloadSkin(newEntry, newEntry.getCapeUrl(), true);
                                     }
                                 }
                             }
                         } catch (Exception e) {
-                            System.err.println("[SkinRestorer] Client auto-fetch failed for " + fetchName + ": " + e.getMessage());
+                            System.err.println(
+                                "[SkinRestorer] Client auto-fetch failed for " + fetchName + ": " + e.getMessage());
                         }
                     });
                 }
@@ -194,7 +232,7 @@ public class ClientSkinManager {
     private String hashUrl(String url) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(url.getBytes("UTF-8"));
+            byte[] digest = md.digest(url.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (byte b : digest) {
                 sb.append(String.format("%02x", b));

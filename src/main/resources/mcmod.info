@@ -3,7 +3,7 @@
 	"modList": [{
 		"modid": "${modId}",
 		"name": "${modName}",
-		"description": "A server-side and client-side mod for managing and restoring player skins on Minecraft 1.7.10 (Mojang, Ely.by, Direct URLs, 64x64 skins, and Alex/Steve models).",
+		"description": "Server- and client-side skin restorer for GTNH 2.9.0 / MC 1.7.10 with native SimpleSkinBackport rendering, Mojang, LittleSkin, Ely.by, and direct PNG URL support.",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
 		"url": "https://github.com/Suiranoil/SkinRestorer",

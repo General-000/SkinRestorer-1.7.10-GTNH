@@ -7,14 +7,17 @@ public class ClientSkinEntry {
 
     private final UUID uuid;
     private final String name;
-    private String skinUrl = "";
-    private String capeUrl = "";
-    private String model = "classic";
+    private volatile String skinUrl = "";
+    private volatile String capeUrl = "";
+    private volatile String model = "classic";
     private volatile byte[] skinBytes;
     private volatile byte[] capeBytes;
     private volatile boolean skinReady = false;
     private volatile boolean capeReady = false;
     private volatile boolean downloading = false;
+    private volatile boolean cleared = false;
+    private volatile boolean serverAuthoritative = false;
+    private volatile int revision = 0;
     private ResourceLocation skinLocation;
     private ResourceLocation capeLocation;
 
@@ -36,7 +39,11 @@ public class ClientSkinEntry {
     }
 
     public void setSkinUrl(String skinUrl) {
-        this.skinUrl = skinUrl;
+        this.skinUrl = skinUrl != null ? skinUrl : "";
+    }
+
+    public boolean hasSkinUrl() {
+        return skinUrl != null && !skinUrl.trim().isEmpty();
     }
 
     public String getCapeUrl() {
@@ -44,7 +51,11 @@ public class ClientSkinEntry {
     }
 
     public void setCapeUrl(String capeUrl) {
-        this.capeUrl = capeUrl;
+        this.capeUrl = capeUrl != null ? capeUrl : "";
+    }
+
+    public boolean hasCapeUrl() {
+        return capeUrl != null && !capeUrl.trim().isEmpty();
     }
 
     public String getModel() {
@@ -87,6 +98,30 @@ public class ClientSkinEntry {
 
     public void setDownloading(boolean downloading) {
         this.downloading = downloading;
+    }
+
+    public boolean isCleared() {
+        return cleared;
+    }
+
+    public void setCleared(boolean cleared) {
+        this.cleared = cleared;
+    }
+
+    public boolean isServerAuthoritative() {
+        return serverAuthoritative;
+    }
+
+    public void setServerAuthoritative(boolean serverAuthoritative) {
+        this.serverAuthoritative = serverAuthoritative;
+    }
+
+    public int getRevision() {
+        return revision;
+    }
+
+    public int bumpRevision() {
+        return ++this.revision;
     }
 
     public ResourceLocation getSkinLocation() {

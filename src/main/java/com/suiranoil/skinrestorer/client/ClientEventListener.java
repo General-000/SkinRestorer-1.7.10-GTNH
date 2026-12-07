@@ -1,7 +1,9 @@
 package com.suiranoil.skinrestorer.client;
 
 import java.util.UUID;
+
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
@@ -22,10 +24,22 @@ public class ClientEventListener {
     }
 
     @SubscribeEvent
+    public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        ClientSkinManager.getInstance().clearAll();
+        NativeSkinApplier.reset();
+    }
+
+    @SubscribeEvent
     public void onEntityJoinWorld(EntityJoinWorldEvent event) {
         if (event.world != null && event.world.isRemote && event.entity instanceof EntityPlayer) {
             EntityPlayer player = (EntityPlayer) event.entity;
             ClientSkinManager.getInstance().getSkin(player.getUniqueID(), player.getCommandSenderName());
+            ClientSkinManager.getInstance().markDirty();
         }
+    }
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        NativeSkinApplier.onClientTick(event);
     }
 }
