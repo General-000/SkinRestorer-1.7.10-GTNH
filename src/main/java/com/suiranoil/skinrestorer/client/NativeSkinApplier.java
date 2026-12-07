@@ -58,8 +58,7 @@ public class NativeSkinApplier {
             return;
         }
 
-        @SuppressWarnings("unchecked")
-        List<Object> players = mc.theWorld.playerEntities;
+        List<?> players = mc.theWorld.playerEntities;
         if (players != null) {
             for (int i = 0; i < players.size(); i++) {
                 Object obj = players.get(i);
